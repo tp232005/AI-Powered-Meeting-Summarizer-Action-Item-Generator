@@ -1,0 +1,282 @@
+[
+  {
+    "key": "media-demo-1",
+    "title": "Project Planning",
+    "date": "2026-08-15T10:30:00",
+    "type": "audio",
+    "file": "demo_1.wav",
+    "duration": 28.488117913832202,
+    "transcript": "Asha: My name is Asha. Welcome to the Project Planning. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by August 20, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by August 20, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the Project Planning. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:07"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by August 20, 2026.",
+        "start": "00:00:07",
+        "end": "00:00:14"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by August 20, 2026. Background noise is a risk.",
+        "start": "00:00:15",
+        "end": "00:00:24"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:24",
+        "end": "00:00:28"
+      }
+    ]
+  },
+  {
+    "key": "media-demo-2",
+    "title": "Software Development Review",
+    "date": "2026-08-24T10:30:00",
+    "type": "video",
+    "file": "demo_2.mp4",
+    "duration": 30.11310657596372,
+    "transcript": "Asha: My name is Asha. Welcome to the Software Development Review. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by August 29, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by August 29, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the Software Development Review. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:08"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by August 29, 2026.",
+        "start": "00:00:08",
+        "end": "00:00:15"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by August 29, 2026. Background noise is a risk.",
+        "start": "00:00:16",
+        "end": "00:00:25"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:26",
+        "end": "00:00:29"
+      }
+    ]
+  },
+  {
+    "key": "media-demo-3",
+    "title": "AI Model Performance Review",
+    "date": "2026-09-15T10:30:00",
+    "type": "audio",
+    "file": "demo_3.wav",
+    "duration": 29.741814058956916,
+    "transcript": "Asha: My name is Asha. Welcome to the AI Model Performance Review. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by September 20, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by September 20, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the AI Model Performance Review. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:08"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by September 20, 2026.",
+        "start": "00:00:08",
+        "end": "00:00:15"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by September 20, 2026. Background noise is a risk.",
+        "start": "00:00:16",
+        "end": "00:00:25"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:25",
+        "end": "00:00:29"
+      }
+    ]
+  },
+  {
+    "key": "media-demo-4",
+    "title": "Sprint Planning",
+    "date": "2026-09-24T10:30:00",
+    "type": "video",
+    "file": "demo_4.mp4",
+    "duration": 29.69532879818594,
+    "transcript": "Asha: My name is Asha. Welcome to the Sprint Planning. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by September 29, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by September 29, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the Sprint Planning. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:07"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by September 29, 2026.",
+        "start": "00:00:07",
+        "end": "00:00:15"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by September 29, 2026. Background noise is a risk.",
+        "start": "00:00:15",
+        "end": "00:00:25"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:25",
+        "end": "00:00:29"
+      }
+    ]
+  },
+  {
+    "key": "media-demo-5",
+    "title": "Project Progress Review",
+    "date": "2026-10-15T10:30:00",
+    "type": "audio",
+    "file": "demo_5.wav",
+    "duration": 29.241451247165532,
+    "transcript": "Asha: My name is Asha. Welcome to the Project Progress Review. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by October 20, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by October 20, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the Project Progress Review. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:07"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by October 20, 2026.",
+        "start": "00:00:08",
+        "end": "00:00:15"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by October 20, 2026. Background noise is a risk.",
+        "start": "00:00:15",
+        "end": "00:00:25"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:25",
+        "end": "00:00:28"
+      }
+    ]
+  },
+  {
+    "key": "media-demo-6",
+    "title": "Technical Discussion",
+    "date": "2026-10-24T10:30:00",
+    "type": "video",
+    "file": "demo_6.mp4",
+    "duration": 29.688526077097503,
+    "transcript": "Asha: My name is Asha. Welcome to the Technical Discussion. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by October 29, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by October 29, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the Technical Discussion. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:07"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by October 29, 2026.",
+        "start": "00:00:07",
+        "end": "00:00:15"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by October 29, 2026. Background noise is a risk.",
+        "start": "00:00:15",
+        "end": "00:00:25"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:25",
+        "end": "00:00:29"
+      }
+    ]
+  },
+  {
+    "key": "media-demo-7",
+    "title": "Testing and Bug Review",
+    "date": "2026-11-15T10:30:00",
+    "type": "audio",
+    "file": "demo_7.wav",
+    "duration": 29.286621315192743,
+    "transcript": "Asha: My name is Asha. Welcome to the Testing and Bug Review. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by November 20, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by November 20, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the Testing and Bug Review. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:07"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by November 20, 2026.",
+        "start": "00:00:08",
+        "end": "00:00:15"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by November 20, 2026. Background noise is a risk.",
+        "start": "00:00:15",
+        "end": "00:00:25"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:25",
+        "end": "00:00:28"
+      }
+    ]
+  },
+  {
+    "key": "media-demo-8",
+    "title": "Final Project Review",
+    "date": "2026-11-24T10:30:00",
+    "type": "video",
+    "file": "demo_8.mp4",
+    "duration": 29.8956462585034,
+    "transcript": "Asha: My name is Asha. Welcome to the Final Project Review. We decided to review the acceptance criteria.\n\nRavi: My name is Ravi. I will test the recording module by November 29, 2026.\n\nPriya: My name is Priya. I will prepare the review notes by November 29, 2026. Background noise is a risk.\n\nAsha: We agreed to check the results at the next meeting.",
+    "segments": [
+      {
+        "speaker": "Asha",
+        "text": "My name is Asha. Welcome to the Final Project Review. We decided to review the acceptance criteria.",
+        "start": "00:00:00",
+        "end": "00:00:07"
+      },
+      {
+        "speaker": "Ravi",
+        "text": "My name is Ravi. I will test the recording module by November 29, 2026.",
+        "start": "00:00:08",
+        "end": "00:00:15"
+      },
+      {
+        "speaker": "Priya",
+        "text": "My name is Priya. I will prepare the review notes by November 29, 2026. Background noise is a risk.",
+        "start": "00:00:15",
+        "end": "00:00:25"
+      },
+      {
+        "speaker": "Asha",
+        "text": "We agreed to check the results at the next meeting.",
+        "start": "00:00:26",
+        "end": "00:00:29"
+      }
+    ]
+  }
+]

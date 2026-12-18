@@ -1,0 +1,19 @@
+# Install dependencies for the active Phase 2 application.
+streamlit>=1.52
+spacy>=3.8.0,<3.9.0
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+nltk==3.9.2
+numpy>=1.26.0
+plotly>=5.18.0
+requests>=2.31.0
+jinja2>=3.1.0
+scikit-learn>=1.3.0
+moviepy>=2.0.0
+soundfile>=0.12.0
+openai>=2.7.0
+python-dotenv>=1.0.1
+faster-whisper>=1.0.0
+pytest>=8.0.0
+langdetect
+faiss-cpu>=1.9
+scipy>=1.11

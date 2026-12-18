@@ -1,284 +1,121 @@
-# MeetMind — AI-Powered Meeting Summarizer
+# MeetMind — AI-Powered Meeting Summarizer & Action Item Generator
 
-MeetMind turns meeting transcripts and recordings into searchable, structured meeting records. It is designed for teams in organizations, colleges, and project groups that need to understand what was discussed, what was decided, what could block progress, and what should happen next.
+**Final-year B.Tech Artificial Intelligence and Machine Learning project · 2026 · Phase 2 Enhanced**
 
-The current application is the Streamlit app in `Phase_2_Audio_Video/`. It supports English-language meeting analysis, optional audio/video transcription, persistent meeting history, and cross-meeting productivity tools. `Phase_1_Text_Based/` contains the earlier text-based project phase.
+MeetMind is a local-first meeting intelligence application that turns text transcripts and audio/video recordings into searchable meeting records, structured summaries, decisions, risks and assigned action items. It combines speech recognition, natural language processing, an optional local language model and persistent storage to support the complete meeting-to-task workflow.
 
-## Contents
+**Quick links:** [Installation and configuration](Phase_2_Enhanced/README.md) · [Testing and limitations](TESTING.md) · [Changelog](CHANGELOG.md)
 
-- [Features](#features)
-- [Project flow](#project-flow)
-- [Architecture](#architecture)
-- [Technology stack](#technology-stack)
-- [Getting started](#getting-started)
-- [Deploy on Streamlit Community Cloud](#deploy-on-streamlit-community-cloud)
-- [Configuration](#configuration)
-- [Using MeetMind](#using-meetmind)
-- [Project structure](#project-structure)
-- [Testing](#testing)
-- [Privacy and limitations](#privacy-and-limitations)
+## Problem and proposed solution
 
-## Features
+Manual note-taking is time-consuming, decisions can be lost, ambiguous responsibilities create follow-up work, and retrieving earlier discussions becomes difficult as the number of meetings grows. MeetMind addresses these problems by capturing meeting content, allowing users to review the transcript, extracting structured information, and connecting saved meetings to task management, calendars, analytics and a searchable knowledge base. It is designed for student teams, project groups and small organizations.
 
-### Meeting analysis
+## Development phases
 
-- Analyze a pasted transcript or upload an audio/video recording.
-- Create short and detailed summaries, key points, detected decisions, action items, risks, and topics.
-- Extract task details such as assignee, deadline, and priority when they are present in the conversation.
-- Review participant/speaker information, sentiment, transcript statistics, and a productivity score.
-- Process long transcripts in chunks and aggregate the analysis.
-- Keep analysis and generated summaries in English; the app does not offer translation or multilingual output.
+| Phase | Scope |
+|---|---|
+| Phase 1 | Text-based meeting summarization and action-item extraction. |
+| Phase 2 Audio/Video | Extends the workflow to speech-to-text and uploaded recordings. |
+| Phase 2 Enhanced (active) | Unified workspace, authentication, recording repository, review and re-analysis, task tracking, calendar, analytics and meeting memory. |
 
-### Meeting Readiness & Dependency Radar
+The first two rows describe the documented project progression. The earlier source folders were not available in the reviewed snapshot; their individual capabilities are not independently verified here.
 
-The Results Dashboard includes a readiness indicator that surfaces high/critical risks, blocker or dependency language, and task-load pressure. It highlights risk items that may prevent a decision, deadline, or commitment from moving forward.
+## Key capabilities
 
-The readiness score is a transparent heuristic based on detected analysis signals; it is a triage aid, not a guarantee that a project or meeting is ready.
+| Area | Capabilities in the enhanced source |
+|---|---|
+| Capture | Paste text, upload audio/video, record through the microphone, replay and download saved recordings. |
+| Transcription | Local multilingual Faster-Whisper; automatic Base/Tiny workflow; segment timestamps, spelling hints, editable transcripts and saved-recording re-analysis. |
+| Speaker review | Self-introduction/name candidates, single-speaker confirmation and manual segment mapping. Mentioned names are not verified voice identities. |
+| Meeting intelligence | NLP summaries, optional Ollama analysis, decisions, topics, risks, action items, participant insights, deadline review and conflicts. |
+| Workspace | Home, meeting history, task creation/editing/completion/deletion, priority, assignee, deadlines, task filters and review of vague extracted tasks. |
+| Knowledge | Searchable meeting repository, lexical retrieval, optional semantic ranking, Memory Assistant and Ask MeetMind chat. |
+| Accountability | Task progress, overdue tracking, calendar events, in-app reminders and ICS export. |
+| Reports | Meeting minutes, insights, Quality Coach, meeting-oriented analytics and downloadable reports offered by the application. |
+| Privacy | User-specific SQLite records, password hashing, managed recording paths and a local transcription workflow without API credentials. |
 
-### Follow-through and organizational memory
-
-- **Accountability Center:** track task owners, due dates, status, and overdue follow-ups for a selected meeting or across saved meetings.
-- **Calendar:** create reminders and export events as an iCalendar (`.ics`) file.
-- **Knowledge Base:** save searchable meeting text and analysis in SQLite/FTS5 and keep uploaded original audio/video as replayable files.
-- **Memory Assistant:** retrieve relevant past meeting context and show the meetings used as sources for an answer.
-- **Quality Coach:** receive practical recommendations based on meeting analysis, including participation balance and risk follow-through.
-- **Analytics Dashboard:** explore trends in productivity, topics, participants, tasks, decisions, risks, and meeting durations.
-- **Reports:** generate shareable meeting reports, including Markdown, HTML, and email-style formats.
-
-### Workspace and presentation
-
-- Local sign-in and organization membership for the prototype workspace.
-- Premium dark dashboard with KPI cards and Plotly visualizations.
-- English-only application workflow and English Whisper model by default.
-
-## Demo recordings
-
-Five original, synthetic-English meeting recordings with matching transcripts
-are available in [`Phase_2_Audio_Video/samples/demo_meetings/`](./Phase_2_Audio_Video/samples/demo_meetings/):
-four short meetings (each under two minutes) and one approximately ten-minute
-meeting. Use them to demonstrate transcript generation, structured analysis,
-and long-recording processing. See the folder's README for the recording list
-and upload steps.
-
-## Project flow
-
-The following diagram shows the normal path from meeting input to follow-up:
-
-```mermaid
-flowchart TD
-    A[Meeting input] --> B{Input type}
-    B -->|Pasted transcript| C[Transcript validation]
-    B -->|Audio or video| D[File type and size validation]
-    D --> E{Transcription backend}
-    E -->|API key configured| F[OpenAI speech-to-text]
-    E -->|No API key| G[Local Whisper]
-    F --> H[English transcript]
-    G --> H
-    C --> I[Meeting analysis pipeline]
-    H --> I
-    I --> J[Summaries and key points]
-    I --> K[Decisions, tasks, and risks]
-    I --> L[Topics, sentiment, and participation]
-    I --> M[Meeting statistics and productivity indicators]
-    I -. Optional .-> N[Ollama LLM enrichment]
-    J --> O[Persist analysis and transcript]
-    K --> O
-    L --> O
-    M --> O
-    N --> O
-    O --> P[(SQLite knowledge base)]
-    P --> Q[Results Dashboard and Readiness Radar]
-    P --> R[Knowledge Base and Memory Assistant]
-    P --> S[Accountability Center, Calendar, Analytics, and Reports]
-```
+Features are implemented in the reviewed source, not a guarantee of successful real-world processing. See [testing and limitations](TESTING.md).
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    U[User] --> UI[Streamlit application]
-    UI --> AUTH[Authentication and organization context]
-    UI --> INPUT[Transcript or recording input]
-    INPUT --> TRANS[Transcription engine]
-    INPUT --> NLP[MeetingAnalyzer]
-    TRANS --> NLP
-    NLP -->|Structured analysis| ENRICH[Optional Ollama enrichment]
-    ENRICH --> STORE[KnowledgeBase]
-    NLP --> STORE
-    AUTH --> STORE
-    STORE --> DB[(SQLite and FTS5)]
-    DB --> DASH[Results Dashboard and Readiness Radar]
-    DB --> MEMORY[Knowledge Base and Memory Assistant]
-    DB --> WORK[Accountability Center, Calendar, Analytics, Reports]
+flowchart TD
+    U[Authenticated user] --> I{Meeting input}
+    I -->|Audio or video or microphone| ASR[Faster-Whisper CPU INT8]
+    I -->|Text| R[Transcript review]
+    ASR --> R
+    R --> N[NLP extraction]
+    N --> L[Optional Ollama analysis]
+    N --> S[(SQLite meeting and task data)]
+    L --> S
+    ASR --> F[Managed recording files]
+    S --> H[Meeting history and Knowledge Base]
+    S --> T[Action items and calendar]
+    S --> A[Insights and reports]
+    H --> M[Memory Assistant and chatbot]
+    H --> Q[FTS5 / optional FAISS ranking]
+    S -. recording reference .-> F
 ```
-
-### Main processing stages
-
-1. The Streamlit interface accepts a transcript or an audio/video file.
-2. Uploaded files are checked against supported extensions and the configured size limit.
-3. Recordings are transcribed with OpenAI when an API key is configured; otherwise, the local Whisper backend is used. Long recordings can be split into chronological chunks.
-4. The NLP engine analyzes the transcript and builds summaries and structured meeting signals.
-5. Ollama can optionally enrich the results when enabled and available.
-6. The transcript and analysis are saved to the local SQLite knowledge base.
-7. Dashboard pages use the selected saved meeting by default; analytics, coaching, and task tracking can be explicitly widened to all meetings.
 
 ## Technology stack
 
-| Area | Technologies | Purpose |
-|---|---|---|
-| Language and runtime | Python 3.10+ | Application and processing logic |
-| User interface | Streamlit | Authentication, input workflow, dashboards, and navigation |
-| NLP | spaCy, NLTK, scikit-learn, NumPy | Transcript analysis, linguistic processing, keyword/topic analysis, and retrieval |
-| Visualization | Plotly | Interactive charts and meeting analytics |
-| Speech-to-text | OpenAI API, faster-whisper, Transformers/Whisper | Remote or local audio transcription |
-| Media handling | MoviePy, SoundFile | Audio/video duration and audio chunk processing |
-| Optional LLM | Ollama | Local model-based meeting-analysis enrichment |
-| Persistence and search | SQLite, FTS5, filesystem media store | Searchable transcripts/analysis and meeting metadata in SQLite; original recordings stored as files |
-| Reports and configuration | Jinja2, python-dotenv | Report templates and environment configuration |
-| Quality checks | pytest | Unit and integration tests |
+| Technology | Role |
+|---|---|
+| Python, Streamlit | Application logic and interactive web interface |
+| Faster-Whisper, CTranslate2, PyAV | Local speech recognition, CPU INT8 inference and audio decoding |
+| spaCy, NLTK, scikit-learn | NLP, entity candidates, lexical features and text similarity |
+| Ollama, Llama 3.2 | Optional local structured generation, summaries and review suggestions |
+| SQLite, FTS5 | Persistent accounts, meetings, task JSON and full-text search |
+| FAISS, Ollama embeddings | Optional semantic ranking of retrieved meeting passages |
+| Plotly | Interactive analytical charts |
+| MoviePy, SoundFile, NumPy, SciPy | Media utilities and numerical/audio processing |
 
-## Getting started
+Retrieval-augmented assistance uses saved meeting passages as evidence. It does not train a new language model on private recordings.
 
-### Requirements
+## Quick start (Windows PowerShell)
 
-- Python 3.10 or newer.
-- Windows, macOS, or Linux.
-- Internet access on first start may be needed for the NLP resources and local Whisper model to be downloaded.
-- For audio/video transcription, configure an OpenAI speech-to-text key or install/use a local Whisper backend.
-- Ollama is optional and only needed for local LLM enrichment.
-
-### Windows PowerShell
-
-Run these commands from the repository root:
+Clone or open the repository, then from its root:
 
 ```powershell
-py -3.10 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m streamlit run .\Phase_2_Audio_Video\app.py
-```
-
-Open the local URL printed by Streamlit, normally <http://localhost:8501>. Keep the terminal running while using the app.
-
-To start it again later from the project root:
-
-```powershell
-.\.venv\Scripts\python.exe -m streamlit run .\Phase_2_Audio_Video\app.py
-```
-
-### macOS or Linux
-
-Run from the repository root:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
+cd Phase_2_Enhanced
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-cp .env.example .env
-python -m streamlit run Phase_2_Audio_Video/app.py
+python -m nltk.downloader punkt_tab stopwords
+ollama pull llama3.2
+python -m streamlit run app.py
 ```
 
-## Deploy on Streamlit Community Cloud
+Install Ollama separately and ensure the local service is running before using its AI features. Open the Local URL printed by Streamlit. Create a local account, or use your existing account if the same database has been migrated privately. See the [full setup guide](Phase_2_Enhanced/README.md) for model downloads, environment configuration and troubleshooting.
 
-The current Streamlit app can be deployed from this GitHub repository:
+## Typical workflow
 
-1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) with GitHub and choose **Create app**.
-2. Select this repository, the `main` branch, and `Phase_2_Audio_Video/app.py` as the app file. Community Cloud will install dependencies from the root `requirements.txt`.
-3. If you want audio transcription through OpenAI, open the app's **Settings > Secrets** and add:
+1. Sign in, open **Analyze Meeting**, and select text, audio, video or microphone input.
+2. For media, click **Transcribe**. Review the generated transcript, confirmed speaker names and deadlines.
+3. Analyze and save the meeting, optionally enabling the local AI summary.
+4. Open **Meetings** or **Knowledge Base** to replay the recording and consult saved information.
+5. Manage action items and confirm progress and deadlines in calendar, analytics and reports.
+6. Ask the Memory Assistant or chat about saved meetings; check evidence and review uncertain answers.
+7. Re-transcribe or re-analyze a saved recording without replacing its original media file unnecessarily.
 
-   ```toml
-   SPEECH_TO_TEXT_API_KEY = "your-api-key"
-   ```
+## Demonstration data
 
-   This can be omitted if you only want to try transcript-based analysis. Keep API keys in Community Cloud secrets; do not put them in source files or commit a `secrets.toml`.
-4. Choose **Deploy** and wait for the first build. The first startup may take longer while NLP resources are downloaded.
+The enhanced source includes eight explicitly synthetic media examples (four WAV and four MP4) with fictional transcripts dated August–November 2026. On **Knowledge Base**, use **Import 8 media demos**. The importer uses reference transcripts, so importing them is not a speech-recognition accuracy test. Upload one of the recordings separately to test transcription. Do not commit real personal recordings, private transcripts or the live database.
 
-This setup is intended for a public demo with sample or otherwise non-sensitive meeting data. The SQLite database and recording files are stored on the app's local filesystem, which Community Cloud does not provide as durable storage; data may be lost when the app restarts or is redeployed. Do not use this deployment for confidential transcripts or as a production record system. Ollama is optional and its default `localhost` URL will not refer to your own computer from the hosted app.
+## Testing and known limitations
 
-## Configuration
+The last supplied Windows test report recorded **74 passed, 1 skipped (FAISS unavailable), 1 warning** before the latest performance/task fixes. Eight targeted tests for the latest fixes passed in model-free testing, with mocked model operations where applicable. Real 95.1 MB video transcription previously failed under low available memory; the latest optimization has not yet been verified on that recording. [Testing details and manual checklist](TESTING.md).
 
-The repository includes `.env.example`. Copy it to `.env` in the repository root and set only the options you intend to use. Do not commit `.env` or real API credentials.
+Speech recognition is probabilistic, especially for names, mixed-language speech, dates and background noise. Token-free speaker mapping is not automatic biometric recognition. Local hardware, available memory and the optional LLM/embedding services affect performance. Review outputs before treating them as authoritative.
 
-| Variable | Default | Description |
-|---|---|---|
-| `SPEECH_TO_TEXT_API_KEY` | Unset | Optional OpenAI speech-to-text credential. `OPENAI_API_KEY` is also recognized. When set, the app uses the API and reports transcription errors instead of silently switching backends; without it, local Whisper is used. |
-| `OLLAMA_URL` | `http://localhost:11434` | Ollama server URL for optional LLM enrichment. |
-| `OLLAMA_MODEL` | `llama3.2` | Ollama model name. |
-| `WHISPER_MODEL` | `openai/whisper-tiny.en` | Local English Whisper model. |
-| `MAX_AUDIO_FILE_SIZE_MB` | `1024` | Maximum accepted audio/video upload size in megabytes. Streamlit upload size is configured to the same limit. |
-| `AUDIO_CHUNK_SECONDS` | `180` | Audio chunk size for transcription; long audio/video recordings are transcribed chronologically in chunks. |
-| `TRANSCRIPT_CHUNK_CHARS` | `12000` | Character limit for transcript analysis chunks. |
-| `DEFAULT_OUTPUT_LANGUAGE` | `English` | Kept English-only by the current application workflow. |
-| `MEETING_DATABASE_PATH` | `Phase_2_Audio_Video/meeting_knowledge_base.db` | Optional SQLite database location. |
-| `MEETING_RECORDINGS_DIR` | `Phase_2_Audio_Video/recordings` | Optional persistent directory for original audio/video recordings. |
+## Privacy and deployment
 
-Local Whisper models and NLP resources may require a first-run download. The local model can require substantial disk space and processing time. API-based transcription sends the uploaded recording to the configured provider; use local transcription where required by your organization’s data-handling policies.
+The default upload workflow performs speech recognition locally. Accounts use salted scrypt password hashes; scoped queries associate meetings with their user and organization. Recording references are stored in SQLite and media files reside in a managed recordings directory. Optional legacy cloud features are not required for the active local workflow. This is an academic local-first prototype, not a certified production security system. Keep recordings, backups, credentials and actual account data outside Git.
 
-## Using MeetMind
+## Contributors and roadmap
 
-1. Create or sign in to a workspace account.
-2. Open **Analyze Meeting** and enter a meeting title.
-3. Paste an English transcript or upload an audio/video recording.
-4. For recordings, click **Transcribe**, review and correct the generated transcript if needed, then start analysis. The original recording is stored alongside its meeting and can be replayed from the Knowledge Base.
-5. Review the summaries, decisions, tasks, risks, and **Meeting Readiness & Dependency Radar** on the Results Dashboard.
-6. Use **Active meeting** in the sidebar for meeting-specific pages. The Accountability Center also has a meeting selector that shows which saved record its task count uses; choose **All meetings** to aggregate task history.
-7. Search the **Meetings** or **Knowledge Base** pages by title, transcript terms, decisions, or action-item text to open the full meeting details.
+Academic project: B.Tech AI & ML, R. C. Patel Institute of Technology, Shirpur. Contributor: Diksha Sudhakar Patil. Other team members and roles should be added only after confirmation.
 
-Supported recording extensions are configured in `Phase_2_Audio_Video/config.py` and include MP3, WAV, M4A, MP4, WEBM, OGG, FLAC, MOV, MKV, AVI, FLV, and WMV. One-hour meetings are processed in chronological audio chunks rather than sent as a single oversized transcription request.
+Future improvements include validated low-memory performance on additional hardware, broader real-world multilingual accuracy evaluation, optional automatic speaker diarization, and more comprehensive end-to-end and security testing.
 
-## Project structure
-
-```text
-.
-├── README.md
-├── .env.example
-├── requirements.txt                    # Root installer for Phase 2 dependencies
-├── Phase_1_Text_Based/                 # Earlier text-based project phase
-│   ├── README.md
-│   ├── requirements.txt
-│   └── ...
-└── Phase_2_Audio_Video/                # Current Streamlit application
-    ├── app.py                          # UI, pages, workflows, and dashboards
-    ├── config.py                       # Runtime and language configuration
-    ├── nlp_engine.py                   # NLP-based analysis pipeline
-    ├── transcription_engine.py         # Validation and speech-to-text backends
-    ├── llm_engine.py                   # Optional Ollama integration
-    ├── knowledge_base.py               # SQLite persistence and full-text search
-    ├── auth.py                         # Local user and organization management
-    ├── calendar_manager.py             # Calendar events and reminders
-    ├── analytics.py                    # Cross-meeting analytics
-    ├── report_generator.py             # Markdown, HTML, email, and calendar exports
-    ├── requirements.txt
-    ├── samples/
-    └── test_*.py
-```
-
-Runtime data, including `meeting_knowledge_base.db`, temporary uploads, and original recordings, is generated locally under the Phase 2 application directory and is excluded from Git. SQLite stores searchable text and metadata; media bytes remain in the recordings directory so they are not embedded in database rows.
-
-## Testing
-
-Run the focused Phase 2 tests from the application directory:
-
-```powershell
-Set-Location .\Phase_2_Audio_Video
-..\.venv\Scripts\python.exe -m pytest test_audio_transcription.py test_kb.py test_calendar.py test_security.py -q
-```
-
-On macOS/Linux, activate the virtual environment from the repository root, then run:
-
-```bash
-cd Phase_2_Audio_Video
-python -m pytest test_audio_transcription.py test_kb.py test_calendar.py test_security.py -q
-```
-
-## Privacy and limitations
-
-- The default knowledge base is a local SQLite database plus a local recordings directory. Back up both together; deleting a meeting removes its managed recording.
-- When an OpenAI speech-to-text key is configured, recordings may be sent to the OpenAI API. Review provider terms and your organization’s policies before processing confidential content.
-- Ollama enrichment uses the configured Ollama endpoint; by default, this is a local service.
-- Speaker attribution depends on speaker labels in the transcript or transcription output. The project should not be treated as a guaranteed speaker-identification service.
-- NLP extraction and the readiness score are aids for review. Confirm decisions, owners, dates, risks, and readiness with meeting participants.
-- Local filesystem storage is suitable for a persistent local server. Streamlit Community Cloud's local filesystem is ephemeral; use durable mounted storage/object storage before relying on hosted recordings or as a production record system.
-- Authentication and organization scoping are implemented for this application prototype; assess deployment, security, backups, and access controls before exposing it to production users.
+MeetMind demonstrates an integrated application of NLP, speech recognition, local generative AI, retrieval and database-backed task management to a practical meeting documentation problem.
