@@ -19,7 +19,7 @@ def _analysis():
     }
 
 
-def run_security_checks():
+def test_security_checks():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         database_path = os.path.join(directory, "security.db")
         auth = AuthManager(database_path)
@@ -43,4 +43,4 @@ def run_security_checks():
 
 
 if __name__ == "__main__":
-    run_security_checks()
+    test_security_checks()

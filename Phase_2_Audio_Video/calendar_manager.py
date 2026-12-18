@@ -1,5 +1,5 @@
 """Persistent calendar events, reminders, and iCalendar export."""
-from datetime import datetime, timedelta
+from datetime import timezone, datetime, timedelta
 import sqlite3
 import uuid
 
@@ -13,6 +13,7 @@ class CalendarManager:
 
     def _connect(self):
         connection = sqlite3.connect(self.db_path)
+        connection.execute("PRAGMA foreign_keys = ON")
         connection.row_factory = sqlite3.Row
         return connection
 
@@ -96,6 +97,18 @@ class CalendarManager:
             )
         return cursor.rowcount == 1
 
+    def active_reminders(self, now=None):
+        now = now or datetime.now()
+        alerts = []
+        for event in self.list_events():
+            minutes = event["reminder_minutes"]
+            if minutes is None:
+                continue
+            start = datetime.fromisoformat(event["event_date"]+"T"+(event["event_time"] or "09:00"))
+            if start - timedelta(minutes=minutes) <= now < start + timedelta(hours=1):
+                alerts.append(event)
+        return alerts
+
     def export_ics(self) -> str:
         events = self.list_events()
         lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MeetMind//Calendar//EN"]
@@ -105,14 +118,18 @@ class CalendarManager:
             end = start + timedelta(hours=1)
             lines.extend([
                 "BEGIN:VEVENT",
-                f"UID:meetmind-{event['id']}-{uuid.uuid4().hex}@meetmind",
-                f"DTSTAMP:{datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')}",
+                f"UID:meetmind-{event['id']}-{uuid.uuid5(uuid.NAMESPACE_URL, event['created_at'])}@meetmind",
+                f"DTSTAMP:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
                 f"DTSTART:{start.strftime('%Y%m%dT%H%M%S')}",
                 f"DTEND:{end.strftime('%Y%m%dT%H%M%S')}",
                 f"SUMMARY:{self._escape(event['title'])}",
                 f"DESCRIPTION:{self._escape(event['description'])}",
-                "END:VEVENT",
             ])
+            if event["reminder_minutes"] is not None:
+                lines.extend(["BEGIN:VALARM", "ACTION:DISPLAY",
+                              f"TRIGGER:-PT{int(event['reminder_minutes'])}M",
+                              "DESCRIPTION:"+self._escape(event["title"]), "END:VALARM"])
+            lines.append("END:VEVENT")
         lines.append("END:VCALENDAR")
         return "\r\n".join(lines) + "\r\n"
 

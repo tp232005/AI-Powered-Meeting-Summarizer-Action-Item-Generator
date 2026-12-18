@@ -10,20 +10,20 @@ from datetime import datetime, timedelta
 
 import spacy
 import nltk
-from nltk.tokenize import sent_tokenize, word_tokenize
+from nltk.tokenize import sent_tokenize as english_sentences, word_tokenize
 from nltk.corpus import stopwords
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 import numpy as np
 
 import config
 
 # ── Initialize NLP resources ──
-nltk.download("punkt", quiet=True)
-nltk.download("punkt_tab", quiet=True)
-nltk.download("stopwords", quiet=True)
-nltk.download("averaged_perceptron_tagger", quiet=True)
-nltk.download("averaged_perceptron_tagger_eng", quiet=True)
+for folder, package in (("tokenizers", "punkt_tab"), ("corpora", "stopwords")):
+    try:
+        nltk.data.find(f"{folder}/{package}")
+    except LookupError:
+        if not nltk.download(package, quiet=True):
+            raise RuntimeError(f"Install NLP data with python -m nltk.downloader {package}")
 
 try:
     _nlp = spacy.load("en_core_web_sm")
@@ -83,6 +83,18 @@ ACTION_SECTION_END_PATTERN = re.compile(
 )
 
 
+def sent_tokenize(text):
+    """Keep Indic sentence boundaries when using the English tokenizer."""
+    if "।" not in text:
+        return english_sentences(text)
+    return [sentence for part in re.split(r"(?<=।)\s*",text)
+            if part.strip() for sentence in english_sentences(part)]
+
+
+def lexical_word(token):
+    return token.isalpha() or bool(re.search(r"[\u0904-\u0939]",token))
+
+
 class MeetingAnalyzer:
     """Full meeting analysis pipeline."""
 
@@ -97,26 +109,23 @@ class MeetingAnalyzer:
     #  PUBLIC API
     # ═══════════════════════════════════════════
 
-    def analyze(self, transcript: str) -> dict:
+    def analyze(self, transcript: str, summary_len=None) -> dict:
         """Run full analysis pipeline on a meeting transcript."""
-        if not transcript or len(transcript.strip()) < 50:
-            return {"error": "Transcript too short. Please provide at least 50 characters."}
+        if not transcript or not transcript.strip():
+            return {"error": "Please provide a transcript."}
 
         # Parse speakers
         speakers, utterances = self._parse_speakers(transcript)
         has_speakers = len(speakers) > 0
         body_text = " ".join(u["speech"] for u in utterances) if has_speakers else transcript
 
-        # spaCy doc on full text
-        doc = self.nlp(body_text)
-
-        # Run all analysis modules
         sentences = sent_tokenize(transcript)
-        short_summary = self._summarize(transcript, config.SHORT_SUMMARY_SENTENCES)
-        detailed_summary = self._summarize(transcript, config.DETAILED_SUMMARY_SENTENCES)
+        short_summary, detailed_summary = self._summaries(
+            sentences, (summary_len or config.SHORT_SUMMARY_SENTENCES, config.DETAILED_SUMMARY_SENTENCES)
+        )
         bullet_points = self._extract_bullet_points(transcript, config.BULLET_POINTS_COUNT)
         decisions = self._detect_decisions(transcript)
-        tasks = self._extract_tasks(transcript, speakers, doc)
+        tasks = self._extract_tasks(transcript, speakers, None)
         topics = self._segment_topics(transcript)
         keywords = self._extract_keywords(body_text)
         risks = self._detect_risks(transcript)
@@ -150,15 +159,15 @@ class MeetingAnalyzer:
             "timestamp": datetime.now().isoformat(),
         }
 
-    def analyze_hierarchical(self, transcript: str, chunk_chars: int = None) -> dict:
+    def analyze_hierarchical(self, transcript: str, chunk_chars: int = None, summary_len=None) -> dict:
         """Analyze all transcript chunks, then aggregate their evidence.
 
         This keeps long meetings complete while ensuring the expensive NLP and
         optional LLM layers receive bounded pieces of text.
         """
-        chunk_chars = chunk_chars or config.TRANSCRIPT_CHUNK_CHARS
+        chunk_chars = max(80, chunk_chars or config.TRANSCRIPT_CHUNK_CHARS)
         if len(transcript) <= chunk_chars:
-            return self.analyze(transcript)
+            return self.analyze(transcript, summary_len)
 
         chunks = []
         start = 0
@@ -166,11 +175,19 @@ class MeetingAnalyzer:
             end = min(start + chunk_chars, len(transcript))
             if end < len(transcript):
                 boundary = transcript.rfind("\n", start, end)
+                if boundary <= start + chunk_chars // 2:
+                    boundary = max(transcript.rfind(mark, start, end) + 1 for mark in (". ", "! ", "? "))
+                if boundary <= start + chunk_chars // 2:
+                    boundary = transcript.rfind(" ", start, end)
                 if boundary > start + chunk_chars // 2:
                     end = boundary
             chunk_text = transcript[start:end].strip()
             if chunk_text:
-                chunk_result = self.analyze(chunk_text)
+                if start and not re.match(r"^[A-Z\u0904-\u0939][\w\u0900-\u0963 .'-]{0,32}:",chunk_text):
+                    previous = chunks[-1].get("utterances",[]) if chunks else []
+                    if previous:
+                        chunk_text = previous[-1]["speaker"]+": "+chunk_text
+                chunk_result = self.analyze(chunk_text, summary_len)
                 if "error" not in chunk_result:
                     chunks.append(chunk_result)
             start = end
@@ -183,7 +200,7 @@ class MeetingAnalyzer:
             f"Key points: {'; '.join(chunk.get('bullet_points', [])[:4])}"
             for index, chunk in enumerate(chunks, start=1)
         )
-        global_result = self.analyze(compact_context)
+        global_result = self.analyze(compact_context, summary_len)
         global_result["decisions"] = self._merge_text_items(
             item for chunk in chunks for item in chunk.get("decisions", [])
         )
@@ -199,8 +216,23 @@ class MeetingAnalyzer:
         ]
         global_result["source_chunk_count"] = len(chunks)
         global_result["source_char_count"] = len(transcript)
-        global_result["stats"]["word_count"] = len(transcript.split())
+        self.refresh_metrics(global_result, transcript)
+        global_result["topics"] = self._segment_topics(transcript)
         return global_result
+
+    def refresh_metrics(self, result, transcript):
+        speakers, turns = self._parse_speakers(transcript)
+        sentences = sent_tokenize(transcript)
+        body = " ".join(t["speech"] for t in turns) if turns else transcript
+        participants = self._analyze_participants(speakers, turns) if speakers else []
+        readability = self._readability(transcript)
+        result.update(speakers=speakers, utterances=turns, has_speakers=bool(speakers),
+                      participants=participants, speaker_sentiments=self._speaker_sentiments(speakers),
+                      sentiment=self._analyze_sentiment(body), readability=readability,
+                      stats=self._compute_stats(transcript, turns, sentences),
+                      keywords=self._extract_keywords(body))
+        result["productivity_score"] = self._compute_productivity_score(
+            result["tasks"], result["decisions"], participants, sentences, result["risks"], readability)
 
     def _merge_text_items(self, items) -> list:
         merged = []
@@ -216,7 +248,9 @@ class MeetingAnalyzer:
                 continue
             duplicate = next(
                 (existing for existing in merged
-                 if self._jaccard(task["task"], existing["task"]) > 0.65),
+                 if self._jaccard(task["task"], existing["task"]) > 0.65
+                 and (task.get("assignee") == existing.get("assignee") or "Team" in (task.get("assignee"), existing.get("assignee")))
+                 and (task.get("deadline") == existing.get("deadline") or "Not specified" in (task.get("deadline"), existing.get("deadline")))),
                 None,
             )
             if duplicate:
@@ -245,11 +279,15 @@ class MeetingAnalyzer:
         speakers = defaultdict(list)
         utterances = []
         patterns = [
-            re.compile(r"^([A-Z][a-zA-Z\s]{1,25}):\s*(.+)"),
-            re.compile(r"^\[([A-Z][a-zA-Z\s]{1,25})\]\s*(.+)"),
-            re.compile(r"^([A-Z][a-zA-Z\s]{1,25})\s*[-–—]\s*(.+)"),
+            re.compile(r"^([\u0904-\u0939][\u0900-\u0963 .'-]{0,32}):\s*(.+)"),
+            re.compile(r"^([A-Z][a-zA-Z0-9_ .'-]{0,32}):\s*(.+)"),
+            re.compile(r"^\[([A-Z][a-zA-Z0-9_ .'-]{0,32})\]\s*(.+)"),
+            re.compile(r"^([A-Z][a-zA-Z0-9_ .'-]{0,32})\s+[-–—]\s+(.+)"),
         ]
         for line in lines:
+            line = re.sub(r"^\[\d\d?:\d\d(?::\d\d)?\]\s*", "", line)
+            if re.match(r"^(?:Meeting|Date|Duration|Participants|Language|Deadline|Action items|Title):",line,re.I):
+                continue
             matched = False
             for pat in patterns:
                 m = pat.match(line)
@@ -270,17 +308,19 @@ class MeetingAnalyzer:
     # ═══════════════════════════════════════════
 
     def _summarize(self, text: str, n: int = 5) -> str:
-        """TF-IDF extractive summarization with positional weighting."""
-        sentences = sent_tokenize(text)
-        if len(sentences) <= n:
-            return " ".join(sentences)
+        return self._summaries(sent_tokenize(text), (n,))[0]
+
+    def _summaries(self, sentences, limits):
+        """Share sentence ranking across both summary lengths."""
+        if len(sentences) <= min(limits):
+            return tuple(" ".join(sentences) for _ in limits)
 
         # Build TF-IDF matrix
         try:
             vectorizer = TfidfVectorizer(stop_words="english", max_features=5000)
             tfidf_matrix = vectorizer.fit_transform(sentences)
         except ValueError:
-            return " ".join(sentences[:n])
+            return tuple(" ".join(sentences[:n]) for n in limits)
 
         # Score each sentence
         scores = []
@@ -298,10 +338,12 @@ class MeetingAnalyzer:
             len_w = 0.5 if words < 5 else (0.8 if words > 50 else 1.0)
             scores.append((i, tfidf_score * pos_w * len_w, sent))
 
-        # Select top N, maintain original order
-        top = sorted(scores, key=lambda x: x[1], reverse=True)[:n]
-        top = sorted(top, key=lambda x: x[0])
-        return " ".join(t[2].strip() for t in top)
+        ranked = sorted(scores, key=lambda x: x[1], reverse=True)
+        return tuple(
+            " ".join(sentences) if len(sentences) <= n else
+            " ".join(t[2].strip() for t in sorted(ranked[:n]))
+            for n in limits
+        )
 
     def _extract_bullet_points(self, text: str, n: int = 8) -> list:
         """Extract key bullet points from the transcript."""
@@ -319,7 +361,7 @@ class MeetingAnalyzer:
         scored = []
         for sent in sentences:
             score = sum(2 for p in importance_patterns if p.search(sent))
-            words = [w.lower() for w in word_tokenize(sent) if w.isalpha() and w.lower() not in STOP_WORDS]
+            words = [w.lower() for w in word_tokenize(sent) if lexical_word(w) and w.lower() not in STOP_WORDS]
             score += len(words) * 0.05
             if len(sent.split()) < 5:
                 score *= 0.3
@@ -336,6 +378,7 @@ class MeetingAnalyzer:
         """Detect decisions using multiple regex patterns."""
         sentences = sent_tokenize(text)
         patterns = [re.compile(p, re.I) for p in config.DECISION_PATTERNS]
+        patterns.append(re.compile(r"ठरवले|ठरले|मंजूर केले|निर्णय घेतला|तय किया|फैसला किया|निर्णय लिया"))
         decisions = []
         seen = set()
         for sent in sentences:
@@ -404,7 +447,9 @@ class MeetingAnalyzer:
 
     @staticmethod
     def _action_item_section_sentences(text: str) -> list:
-        sentences = sent_tokenize(text)
+        # A new speaker may begin on a new line with no punctuation.
+        blocks = re.split(r"\n(?=\s*(?:\[\d\d?:\d\d(?::\d\d)?\]\s*)?[A-Z][\w .'-]{0,32}:\s)",text)
+        sentences = [s for block in blocks for s in sent_tokenize(block)]
         numbered_sentences = []
         pending_number = None
         for sentence in sentences:
@@ -451,50 +496,47 @@ class MeetingAnalyzer:
         sentences = self._action_item_section_sentences(text)
         speaker_names = list(speakers.keys())
 
-        # Get date entities from spaCy
-        date_entities = {}
-        for ent in doc.ents:
-            if ent.label_ in ("DATE", "TIME"):
-                date_entities[ent.text.lower()] = ent.text
-
         tasks = []
-        seen_tasks = set()
-
+        speaker = "Team"
         for sent in sentences:
-            if not self._is_action_item_candidate(sent, speaker_names):
-                continue
-            if len(sent.split()) < 5:
-                continue
-
-            # Deduplicate
-            sent_key = sent.strip().lower()[:80]
-            if sent_key in seen_tasks:
-                continue
-
-            # Check similarity with existing
-            if any(self._jaccard(sent, t["task"]) > 0.65 for t in tasks):
-                continue
-            seen_tasks.add(sent_key)
-
-            # Extract assignee
+            sent = re.sub(r"^\[\d\d?:\d\d(?::\d\d)?\]\s*", "", sent.strip())
+            label = re.match(r"^([^:\n]{1,35}):\s*(.*)$", sent, re.S)
+            if label and label[1] in speakers:
+                speaker = label[1]
+                sent = label[2].strip()
+            # Retain the speaker across sentences but give explicit assignments priority.
+            named = re.match(r"^([A-Z][\w'-]*(?: [A-Z][\w'-]*)?)\s+(?:will|shall|must|needs to|is responsible for|is going to)\s+(.+)", sent)
+            first = re.match(r"^I(?:['’]ll| will| can| shall| need to| am going to| plan to)\s+(.+)",sent,re.I)
+            request = re.match(r"^(?:([A-Z][\w'-]*(?: [A-Z][\w'-]*)?),?\s+)?(?i:please|could you(?: please)?|can you(?: please)?)\s+(.+)",sent)
             assignee = "Team"
-            for name in speaker_names:
-                first_name = name.split()[0]
-                if re.search(rf"\b{re.escape(first_name)}\b", sent, re.I):
-                    assignee = name
-                    break
-            # Also check spaCy PERSON entities
-            sent_doc = self.nlp(sent)
-            for ent in sent_doc.ents:
-                if ent.label_ == "PERSON" and assignee == "Team":
-                    # Match against known speakers
-                    for name in speaker_names:
-                        if ent.text.lower() in name.lower() or name.lower() in ent.text.lower():
-                            assignee = name
-                            break
-
-            # Extract deadline
-            deadline = self._extract_deadline(sent, sent_doc)
+            if re.search(r"(?:करणार आहे|पाठवेल|पाठवणार आहे|करेगा|करूंगा|करूँगा|करूंगी|करूँगी|भेजेगा|भेजेगी|करू शकते)(?:[।. ]|$)",sent):
+                assignee = speaker
+                named_indic = re.match(r"^([\u0900-\u0963]+)\s",sent)
+                if named_indic and named_indic[1] in speakers:
+                    assignee = named_indic[1]
+                action = sent
+            elif first:
+                assignee, action = speaker, first[1]
+            elif named and named[1].lower() not in {"we","you","it","this","that","there","the team","they","he","she","everyone"}:
+                assignee, action = named[1], named[2]
+            elif request:
+                assignee, action = request[1] or "Team", request[2]
+            elif re.match(r"^(?:you are responsible for|this needs to be completed by)\b", sent,re.I):
+                action = sent
+            elif self._is_action_item_candidate(sent, speaker_names):
+                action = sent
+            else:
+                continue
+            if re.match(r"^(?:not|never|be able to|probably|be there|be late)\b",action,re.I):
+                continue
+            if first or named or request:
+                if not (self._starts_with_task_verb(action) or re.match(
+                        r"^(?:ask|bring|email|call|print|arrange|book|meet|provide|run|upload|handle|present|deliver|notify|follow up|send|reach out|organise|work on|finalize|collect|remind|inform|take|make|finish|record|distribute|buy|order|submit|prepare|plan|report|assign|discuss|sign|pay|write|add|remove|change|give|post|investigate|look into|coordinate|request|upload|attend|reserve)\b",action,re.I)
+                        or "responsible for" in sent):
+                    continue
+            if any(t["task"].casefold()==sent.casefold() and t["assignee"]==assignee for t in tasks):
+                continue
+            deadline = self._extract_deadline(sent, None)
 
             # Determine priority
             priority = self._determine_priority(sent)
@@ -521,7 +563,14 @@ class MeetingAnalyzer:
         if day_month_year:
             return day_month_year.group(0).title()
 
-        # spaCy DATE entities
+        explicit = re.search(r"\b(?:\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|(?:next |this )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|tonight|end of (?:this )?(?:week|day|month))\b", sent,re.I)
+        if explicit:
+            return explicit[0].title()
+        for token, relative in (("उद्या","Tomorrow"),("आज","Today"),("कल तक","Tomorrow")):
+            if token in sent:
+                return relative
+        if doc is None:
+            doc = self.nlp(sent)
         for ent in doc.ents:
             if ent.label_ == "DATE":
                 return ent.text
@@ -570,11 +619,8 @@ class MeetingAnalyzer:
         except ValueError:
             return [{"topic": "General Discussion", "sentences": sentences, "keywords": []}]
 
-        # Calculate similarity between consecutive sentences
-        similarities = []
-        for i in range(len(sentences) - 1):
-            sim = cosine_similarity(tfidf[i], tfidf[i + 1])[0][0]
-            similarities.append(sim)
+        # TF-IDF rows have unit L2 norm. Compute adjacent dot products in one pass.
+        similarities = np.asarray(tfidf[:-1].multiply(tfidf[1:]).sum(axis=1)).ravel().tolist()
 
         # Find topic boundaries (low similarity = topic change)
         threshold = np.mean(similarities) - 0.5 * np.std(similarities) if similarities else 0.1
@@ -610,7 +656,7 @@ class MeetingAnalyzer:
 
     def _extract_keywords(self, text: str, top: int = 20) -> list:
         """Extract keywords using TF-IDF scoring."""
-        words = [w.lower() for w in word_tokenize(text) if w.isalpha() and len(w) > 3 and w.lower() not in STOP_WORDS]
+        words = [w.lower() for w in word_tokenize(text) if lexical_word(w) and len(w) > 3 and w.lower() not in STOP_WORDS]
         freq = Counter(words)
         return [{"word": w, "count": c} for w, c in freq.most_common(top)]
 
@@ -689,7 +735,7 @@ class MeetingAnalyzer:
 
     def _analyze_sentiment(self, text: str) -> dict:
         """Lexicon-based sentiment analysis."""
-        words = [w.lower() for w in word_tokenize(text) if w.isalpha()]
+        words = [w.lower() for w in word_tokenize(text) if lexical_word(w)]
         pos = sum(1 for w in words if w in POSITIVE_WORDS)
         neg = sum(1 for w in words if w in NEGATIVE_WORDS)
         total = max(len(words), 1)
@@ -718,7 +764,7 @@ class MeetingAnalyzer:
 
     def _readability(self, text: str) -> dict:
         """Flesch-Kincaid readability score."""
-        words = [w for w in word_tokenize(text) if w.isalpha()]
+        words = [w for w in word_tokenize(text) if lexical_word(w)]
         sentences = sent_tokenize(text)
         syllable_count = sum(self._count_syllables(w) for w in words)
         word_count = max(len(words), 1)
@@ -746,7 +792,7 @@ class MeetingAnalyzer:
     # ═══════════════════════════════════════════
 
     def _compute_stats(self, text: str, utterances: list, sentences: list) -> dict:
-        words = [w for w in word_tokenize(text) if w.isalpha()]
+        words = [w for w in word_tokenize(text) if lexical_word(w)]
         speakers_set = set(u["speaker"] for u in utterances) if utterances else set()
         return {
             "word_count": len(words),

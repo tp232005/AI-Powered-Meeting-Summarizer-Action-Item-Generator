@@ -24,7 +24,7 @@ class OllamaEngine:
             r = requests.get(f"{self.base_url}/api/tags", timeout=5)
             if r.status_code == 200:
                 models = [m.get("name", "") for m in r.json().get("models", [])]
-                return any(self.model in m for m in models)
+                return self.model in models or (":" not in self.model and self.model + ":latest" in models)
             return False
         except Exception:
             return False
@@ -88,23 +88,9 @@ class OllamaEngine:
         prompt = f"{style_instructions.get(style, style_instructions['concise'])}\n\nMeeting Transcript:\n{transcript}"
         return self._generate(prompt, system)
 
-    def generate_structured_analysis(self, transcript: str) -> dict:
-        """Return a structured meeting snapshot with summary, decisions, tasks, and risks."""
-        summary = self.generate_summary(transcript, "executive") or self.generate_summary(transcript, "detailed") or self.generate_summary(transcript, "concise") or ""
-        decisions = self.extract_decisions(transcript) or []
-        tasks = self.extract_tasks(transcript) or []
-        risks = self.analyze_risks(transcript) or []
-
-        return {
-            "summary": summary,
-            "decisions": decisions,
-            "tasks": tasks,
-            "risks": risks,
-            "key_points": summary.split(". ") if summary else [],
-        }
-
-    # ── English-only output: translation has been removed to keep the workflow
-    # consistent for enterprise, college, and team meeting use cases. ──
+    def generate_structured_analysis(self, transcript, length=5, language="English"):
+        from enrichment import generate
+        return generate(self, transcript, length, language)
 
     # ── Enhanced Decision Extraction ──
 

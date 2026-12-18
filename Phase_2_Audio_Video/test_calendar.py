@@ -5,7 +5,7 @@ import tempfile
 from calendar_manager import CalendarManager
 
 
-def run_calendar_checks():
+def test_calendar_checks():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         manager = CalendarManager(os.path.join(directory, "calendar.db"))
         manager.set_actor(1, 1)
@@ -23,4 +23,4 @@ def run_calendar_checks():
 
 
 if __name__ == "__main__":
-    run_calendar_checks()
+    test_calendar_checks()

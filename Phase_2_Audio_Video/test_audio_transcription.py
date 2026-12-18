@@ -7,7 +7,7 @@ from transcription_engine import TranscriptionEngine
 
 
 def test_default_whisper_model_is_fast_tiny():
-    assert config.WHISPER_MODEL == "openai/whisper-tiny.en"
+    assert config.WHISPER_MODEL == "openai/whisper-tiny"
 
 
 def test_validate_audio_file_rejects_unsupported_extension(tmp_path):

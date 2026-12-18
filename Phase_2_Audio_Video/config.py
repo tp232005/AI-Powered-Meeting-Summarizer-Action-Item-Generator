@@ -39,7 +39,7 @@ RECORDINGS_DIR = os.path.abspath(
 
 # ── Speech-to-Text (ASR) Configuration ──
 # Use the smallest reliable model by default to keep large meetings responsive on CPU.
-WHISPER_MODEL = _get_setting("WHISPER_MODEL", "openai/whisper-tiny.en")
+WHISPER_MODEL = _get_setting("WHISPER_MODEL", "openai/whisper-tiny")
 SPEECH_TO_TEXT_PROVIDER = _get_setting("SPEECH_TO_TEXT_PROVIDER", "openai")
 AUDIO_CHUNK_SECONDS = int(_get_setting("AUDIO_CHUNK_SECONDS", "180"))
 MAX_AUDIO_FILE_SIZE_MB = int(_get_setting("MAX_AUDIO_FILE_SIZE_MB", "1024"))
@@ -51,9 +51,8 @@ SUPPORTED_AUDIO_EXTENSIONS = {
 TEMP_DIR = os.path.join(os.path.dirname(__file__), "temp")
 os.makedirs(TEMP_DIR, exist_ok=True)
 
-# English is the only supported output language across organizations, colleges,
-# teams, and academic settings, keeping the workflow consistent and simple.
-SUPPORTED_LANGUAGES = {"English": "en"}
+# The language applies to the AI summary. Evidence stays in its source language.
+SUPPORTED_LANGUAGES = {"English": "en", "Hindi":"hi", "Marathi":"mr"}
 DEFAULT_OUTPUT_LANGUAGE = _get_setting("DEFAULT_OUTPUT_LANGUAGE", "English")
 TRANSCRIPT_CHUNK_CHARS = int(_get_setting("TRANSCRIPT_CHUNK_CHARS", "12000"))
 

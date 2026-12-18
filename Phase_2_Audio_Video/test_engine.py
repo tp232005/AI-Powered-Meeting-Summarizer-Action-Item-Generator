@@ -4,7 +4,8 @@ from knowledge_base import KnowledgeBase
 from report_generator import ReportGenerator
 
 # Load sample
-with open("samples/sample_meeting.txt", encoding="utf-8") as f:
+from pathlib import Path
+with open(Path(__file__).parent / "samples/text/sample_meeting.txt", encoding="utf-8") as f:
     transcript = f.read()
 
 # Run analysis

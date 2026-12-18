@@ -6,6 +6,7 @@ and a local Whisper fallback for the existing project workflow.
 import os
 import re
 import uuid
+import subprocess
 from pathlib import Path
 
 import soundfile as sf
@@ -18,7 +19,7 @@ except ImportError:  # pragma: no cover - optional local fallback
 
 try:
     from transformers import pipeline
-except ImportError:  # pragma: no cover - optional local fallback
+except (ImportError, RuntimeError):  # Optional transformer stack
     pipeline = None
 
 import config
@@ -26,6 +27,10 @@ import config
 
 class TranscriptionEngine:
     """Wrapper for audio validation and transcription with a safe fallback chain."""
+
+    def __init__(self, request_key=None):
+        # Only uncached, per-request instances receive a user-provided key.
+        self._request_key = request_key
 
     _pipeline = None
     _current_model = None
@@ -107,7 +112,7 @@ class TranscriptionEngine:
 
     @staticmethod
     def _has_openai_api_key() -> bool:
-        return bool(
+        return config.SPEECH_TO_TEXT_PROVIDER.strip().lower() in ("openai","auto") and bool(
             config.OPENAI_API_KEY
             or os.getenv("OPENAI_API_KEY")
             or os.getenv("SPEECH_TO_TEXT_API_KEY")
@@ -285,7 +290,7 @@ class TranscriptionEngine:
 
         return segment_paths
 
-    def _transcribe_local_whisper(self, file_path: str, model_name: str = None) -> str:
+    def _transcribe_local_whisper(self, file_path: str, model_name: str = None) -> str | list:
         """Convert audio/video to normalized WAV and transcribe with Whisper."""
         if not os.path.exists(file_path):
             raise FileNotFoundError(f"File not found: {file_path}")
@@ -321,20 +326,22 @@ class TranscriptionEngine:
 
             if WhisperModel is not None and hasattr(pipe, "transcribe"):
                 segments, _ = pipe.transcribe(
-                    temp_wav_path,
-                    language="en",
+                    audio_data.astype("float32"),
+                    language=None,
                     task="transcribe",
                     vad_filter=True,
                     beam_size=1,
                 )
-                transcription = " ".join(segment.text.strip() for segment in segments if segment.text and segment.text.strip())
+                return [(seg.start,seg.end,"Unknown",seg.text.strip()) for seg in segments if seg.text.strip()]
             else:
                 result = pipe(
                     {"raw": audio_data, "sampling_rate": samplerate},
                     chunk_length_s=30,
                     stride_length_s=5,
-                    return_timestamps=False,
+                    return_timestamps=True,
                 )
+                if result.get("chunks"):
+                    return [(c["timestamp"][0] or 0,c["timestamp"][1] or len(audio_data)/samplerate,"Unknown",c["text"].strip()) for c in result["chunks"] if c["text"].strip()]
                 transcription = result.get("text", "").strip()
 
             if not transcription:
@@ -374,8 +381,42 @@ class TranscriptionEngine:
 
     @staticmethod
     def detect_language(text: str) -> dict:
-        """MeetMind is English-first for all organizations, colleges, and teams."""
-        return {"language": "English", "code": "en", "confidence": "high"}
+        from langdetect import DetectorFactory, detect_langs
+        from langdetect.lang_detect_exception import LangDetectException
+        DetectorFactory.seed = 0
+        if sum(c.isalpha() for c in text) >= 12:
+            if len(re.findall("[A-Za-z]",text)) >= 15 and len(re.findall("[\u0900-\u097F]",text)) >= 15:
+                return dict(language="Mixed",code="mul",confidence="script estimate")
+            try:
+                top = detect_langs(text)[0]
+                names = {"en":"English","hi":"Hindi","mr":"Marathi"}
+                return dict(language=names.get(top.lang,top.lang),code=top.lang,confidence=f"{top.prob:.0%}")
+            except (LangDetectException,IndexError):
+                pass
+        return dict(language="Unknown",code="und",confidence="insufficient text")
+
+    def _diarize(self,path):
+        from imageio_ffmpeg import get_ffmpeg_exe
+        # Send audio only, even if a short video fits into a single chunk.
+        audio = subprocess.run(
+            [get_ffmpeg_exe(), "-nostdin", "-v", "error", "-i", str(path),
+             "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "mp3",
+             "-b:a", "64k", "pipe:1"], capture_output=True, check=True
+        ).stdout
+        if not audio or len(audio) > 24_000_000:
+            raise ValueError("Could not prepare audio. Try a shorter recording.")
+        client = OpenAI(api_key=self._request_key or self._get_openai_api_key())
+        response = client.audio.transcriptions.create(
+            file=("meeting.mp3", audio, "audio/mpeg"), model="gpt-4o-transcribe-diarize",
+            response_format="diarized_json", chunking_strategy="auto")
+        turns = []
+        for segment in getattr(response, "segments", None) or []:
+            words = (segment.text or "").strip()
+            if words and segment.speaker is not None:
+                turns.append((segment.start, segment.end, str(segment.speaker), words))
+        if not turns and (getattr(response, "text", "") or "").strip():
+            raise RuntimeError("No speaker labels returned. Retry separation or use standard transcription.")
+        return turns
 
     @staticmethod
     def _timestamp(seconds: float) -> str:
@@ -390,7 +431,7 @@ class TranscriptionEngine:
         turns = []
         current_speaker = fallback_speaker
         current_text = []
-        label_pattern = re.compile(r"^\s*(?:\[([^\]]+)\]|([A-Za-z][\w .'-]{0,60}))\s*:\s*(.*)$")
+        label_pattern = re.compile(r"^\s*(?:\[([^\]]+)\]|([A-Za-z\u0904-\u0939][\w\u0900-\u0963 .'-]{0,60}))\s*:\s*(.*)$")
 
         for line in (text or "").splitlines():
             stripped = line.strip()
@@ -409,7 +450,87 @@ class TranscriptionEngine:
             turns.append({"speaker": current_speaker, "text": " ".join(current_text).strip()})
         return [turn for turn in turns if turn["text"]]
 
-    def transcribe_file_detailed(self, file_path: str, model_name: str = None) -> dict:
+    def transcribe_local_fast(self, file_path, model_name=None, progress=None):
+        """Decode just the audio stream once. Buffer at most one speech block."""
+        import av
+        import numpy as np
+        self.validate_audio_file(file_path)
+        if WhisperModel is None:
+            raise RuntimeError("Install faster-whisper to use fast local transcription.")
+        report = progress or (lambda fraction, message: None)
+        name = model_name or config.WHISPER_MODEL
+        rate = 16000
+        block_size = rate * min(180, max(30, int(config.AUDIO_CHUNK_SECONDS)))
+        segments = []
+        count = offset = 0
+        report(0.0, "Opening audio track…")
+        with av.open(str(file_path)) as media:
+            if not media.streams.audio:
+                raise ValueError("This recording has no audio track.")
+            stream = media.streams.audio[0]
+            duration = (float(stream.duration * stream.time_base) if stream.duration
+                        else (media.duration or 0) / av.time_base)
+            report(0.0, "Preparing transcription…")
+            model = self.get_pipeline(name)
+
+            def update(seconds, stage):
+                label = self._timestamp(seconds)
+                if duration > 0:
+                    label += " / " + self._timestamp(duration)
+                report(min(0.99, seconds / duration) if duration > 0 else 0.0,
+                       f"{stage} · {label}")
+
+            def blocks():
+                resampler = av.AudioResampler(format="flt", layout="mono", rate=rate)
+                buffer = np.empty(block_size, dtype=np.float32)
+                filled = 0
+                from itertools import chain
+                for frame in chain(media.decode(stream), [None]):
+                    if frame is not None:
+                        frame.pts = None
+                    for out in resampler.resample(frame):
+                        samples = out.to_ndarray().reshape(-1)
+                        while samples.size:
+                            size = min(block_size - filled, samples.size)
+                            buffer[filled:filled+size] = samples[:size]
+                            samples = samples[size:]
+                            filled += size
+                            if filled == block_size:
+                                yield buffer
+                                filled = 0
+                if filled:
+                    yield buffer[:filled]
+
+            update(0, "Decoding audio")
+            for audio in blocks():
+                count += 1
+                base = offset / rate
+                update(base, f"Transcribing part {count}")
+                turns, _ = model.transcribe(
+                    audio, beam_size=1, best_of=1, temperature=0.0,
+                    vad_filter=True, task="transcribe",
+                    language="en" if name.endswith(".en") else None,
+                )
+                for turn in turns:
+                    line = turn.text.strip()
+                    if line:
+                        segments.append(dict(speaker="Unknown", text=line,
+                            start=self._timestamp(base+turn.start),
+                            end=self._timestamp(base+turn.end)))
+                    update(base+turn.end, f"Transcribing part {count}")
+                offset += len(audio)
+                update(offset/rate, "Reading next part")
+        if not segments:
+            raise ValueError("No speech detected. Try standard mode or check the audio.")
+        transcript = "\n\n".join(s["text"] for s in segments)
+        result = dict(transcript=transcript, segments=segments, duration_seconds=offset/rate,
+                      detected_language=self.detect_language(transcript), chunk_count=count,
+                      timing="Whisper segment times",
+                      diarization={"enabled": False, "source": "unavailable"})
+        report(1.0, "Transcript ready")
+        return result
+
+    def transcribe_file_detailed(self, file_path: str, model_name: str = None, diarize=False) -> dict:
         """Transcribe every chronological chunk and retain source timestamps.
 
         The returned transcript is the complete source transcript. Chunk metadata
@@ -417,10 +538,14 @@ class TranscriptionEngine:
         ``transcribe_file`` unchanged.
         """
         self.validate_audio_file(file_path)
+        temporary = diarize and bool(self._request_key) and config.SPEECH_TO_TEXT_PROVIDER.strip().lower() in ("openai", "auto")
+        use_cloud = self._has_openai_api_key() or temporary
+        if diarize and not use_cloud:
+            raise ValueError("Speaker separation requires OpenAI transcription enabled and an API key.")
         duration = self._estimate_duration(file_path)
         chunk_duration = (
             self._api_chunk_duration(file_path, duration, config.AUDIO_CHUNK_SECONDS)
-            if self._has_openai_api_key()
+            if use_cloud
             else config.AUDIO_CHUNK_SECONDS
         )
         chunk_paths = self._segment_audio_file(file_path, chunk_duration)
@@ -429,18 +554,36 @@ class TranscriptionEngine:
         chunks = []
         try:
             for index, chunk_path in enumerate(chunk_paths):
-                if self._has_openai_api_key():
+                if use_cloud:
                     try:
-                        text = self._transcribe_with_openai(chunk_path)
+                        text = self._diarize(chunk_path) if diarize else self._transcribe_with_openai(chunk_path)
                     except Exception as exc:
-                        raise RuntimeError(
-                            "OpenAI transcription failed. Check that your API key is valid "
-                            "and billing is enabled. Local CPU transcription was skipped."
-                        ) from exc
+                        if isinstance(exc, (ValueError, OSError, subprocess.CalledProcessError)):
+                            raise RuntimeError("Audio preparation failed. Check the audio track or try WAV.") from exc
+                        if isinstance(exc, RuntimeError) and str(exc).startswith("No speaker labels returned"):
+                            raise
+                        code = getattr(exc, "status_code", None)
+                        message = {
+                            400: "OpenAI rejected the audio or request. Check the recording and OpenAI package version.",
+                            401: "OpenAI rejected the API key. Check the key and try again.",
+                            403: "This API project lacks transcription access.",
+                            404: "The requested transcription model is unavailable for this project.",
+                            413: "The recording chunk exceeds the upload limit.",
+                            429: "Check API credit and rate limits before retrying."
+                        }.get(code, "OpenAI transcription failed. Check the connection and model availability.")
+                        raise RuntimeError(message) from exc
                 else:
                     text = self._transcribe_local_whisper(chunk_path, model_name)
                 start = index * chunk_duration
                 end = min(start + chunk_duration, duration) if duration else start + chunk_duration
+                if isinstance(text,list):
+                    for begin,finish,label,words in text:
+                        if diarize:
+                            # Speaker IDs from different API calls cannot safely be linked.
+                            label = f"Speaker {index+1} {label}" if len(chunk_paths)>1 else f"Speaker {label}"
+                        chunks.append(dict(speaker=label,start=self._timestamp(start+begin),
+                            end=self._timestamp(start+finish),text=words))
+                    continue
                 turns = self.parse_speaker_turns(text)
                 for turn in turns:
                     chunks.append({
@@ -458,7 +601,7 @@ class TranscriptionEngine:
                         pass
 
         segments = [chunk for chunk in chunks if chunk["text"]]
-        transcript = "\n\n".join(chunk["text"] for chunk in segments).strip()
+        transcript = "\n\n".join((chunk["speaker"]+": " if chunk["speaker"]!="Unknown" else "")+chunk["text"] for chunk in segments).strip()
         if not transcript:
             raise ValueError("The audio file produced an empty transcript. Please check the recording quality and try again.")
         return {
@@ -466,46 +609,16 @@ class TranscriptionEngine:
             "segments": segments,
             "duration_seconds": duration,
             "detected_language": self.detect_language(transcript),
-            "chunk_count": len(segments),
+            "chunk_count": len(chunk_paths),
+            "timing": ("Speaker turn times" if diarize else "Approximate chunk times" if use_cloud else "Whisper segment times"),
             "diarization": {
                 "enabled": any(segment["speaker"] != "Unknown" for segment in segments),
-                "source": "explicit transcript labels" if any(segment["speaker"] != "Unknown" for segment in segments) else "unavailable",
+                "source": "OpenAI speaker separation" if diarize else "explicit transcript labels" if any(segment["speaker"] != "Unknown" for segment in segments) else "unavailable",
             },
         }
 
     def transcribe_file(self, file_path: str, model_name: str = None) -> str:
-        """Process the uploaded audio/video file and return a transcript for the existing summarization pipeline."""
-        self.validate_audio_file(file_path)
-
-        try:
-            openai_key = self._get_openai_api_key()
-        except ValueError:
-            openai_key = None
-
-        if openai_key:
-            try:
-                duration = self._estimate_duration(file_path)
-                if duration > 0 and duration > 600:
-                    return self._transcribe_with_openai_chunked(file_path)
-                return self._transcribe_with_openai(file_path)
-            except Exception as exc:
-                if "40" in str(exc) or "too large" in str(exc).lower() or "exceeds" in str(exc).lower() or "size" in str(exc).lower():
-                    try:
-                        return self._transcribe_with_openai_chunked(file_path)
-                    except Exception as chunk_exc:
-                        raise RuntimeError(
-                            "OpenAI transcription failed, including its chunked retry. "
-                            "Check your API key, billing, and recording size."
-                        ) from chunk_exc
-                raise RuntimeError(
-                    "OpenAI transcription failed. Check that your API key is valid "
-                    "and billing is enabled. Local CPU transcription was skipped."
-                ) from exc
-
-        try:
-            return self._transcribe_local_whisper(file_path, model_name)
-        except ValueError as local_error:
-            raise ValueError(f"Audio could not be transcribed. {local_error}") from local_error
+        return self.transcribe_file_detailed(file_path,model_name)["transcript"]
 
     def transcribe_file_auto_tier(self, file_path: str, model_name: str = None) -> dict:
         """Return transcript plus the selected backend for visibility and future tuning."""

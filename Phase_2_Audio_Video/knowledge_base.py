@@ -35,7 +35,7 @@ class KnowledgeBase:
         organization_id = getattr(self._actor, "organization_id", None)
         prefix = f"{alias}." if alias else ""
         if user_id is None:
-            return "", ()
+            return f" WHERE {prefix}user_id IS NULL AND {prefix}organization_id IS NULL", ()
         return f" WHERE {prefix}user_id = ? AND {prefix}organization_id = ?", (user_id, organization_id)
 
     def _get_conn(self) -> sqlite3.Connection:
@@ -300,45 +300,39 @@ class KnowledgeBase:
 
     # ── Search ──
 
-    def search(self, query: str, limit: int = 20, meeting_id: int = None) -> list:
-        """Full-text search across meetings, optionally limited to one meeting."""
-        conn = self._get_conn()
-        scope, params = self._scope("m")
-        scope = scope.replace(" WHERE", " AND") if scope else ""
+    def search_records(self, meeting_id=None):
+        """Read only the active scope, in a single query without recording bytes."""
+        scope, params = self._scope()
         if meeting_id is not None:
-            scope += " AND m.id = ?"
+            scope += (" AND " if scope else " WHERE ") + "id=?"
             params = (*params, meeting_id)
-        terms = re.findall(r"[\w'-]+", query.strip(), flags=re.UNICODE)
-        if not terms:
+        sql = """SELECT id,title,date,transcript,analysis,short_summary,detailed_summary,
+            decisions_count,tasks_count,speakers_count,sentiment,productivity_score,
+            word_count,recording_name,recording_type,recording_path,recording_size,
+            recording_duration FROM meetings"""
+        for row in self._get_conn().execute(sql + scope + " ORDER BY date DESC,id DESC", params):
+            yield dict(row, analysis=json.loads(row["analysis"] or "{}"))
+
+    def search(self, query: str, limit: int = 20, meeting_id: int = None, field="All") -> list:
+        """Literal Unicode substring search, with title matches ranked first."""
+        from meeting_search import normalize, match_fields
+        needle = normalize(query)
+        if not needle:
             return []
-        fts_query = " OR ".join(f'"{term}"' for term in terms)
-        like_terms = [f"%{term}%" for term in terms]
-        analysis_conditions = " OR ".join("LOWER(m.analysis) LIKE LOWER(?)" for _ in terms)
-        columns = """m.id, m.title, m.date, m.short_summary, m.detailed_summary,
-                     m.decisions_count, m.tasks_count, m.speakers_count, m.sentiment,
-                     m.productivity_score, m.word_count, m.recording_path,
-                     m.recording_name, m.recording_type, m.recording_size,
-                     m.recording_duration"""
-        fts_rows = conn.execute(
-            f"""SELECT {columns}
-                FROM meetings_fts
-                JOIN meetings m ON m.id = meetings_fts.rowid
-                WHERE meetings_fts MATCH ?{scope}
-                ORDER BY rank
-                LIMIT ?""",
-            (fts_query, *params, limit),
-        ).fetchall()
-        analysis_rows = conn.execute(
-            f"""SELECT {columns}
-                FROM meetings m
-                WHERE ({analysis_conditions}){scope}
-                ORDER BY m.created_at DESC
-                LIMIT ?""",
-            (*like_terms, *params, limit),
-        ).fetchall()
-        matches = {row["id"]: dict(row) for row in analysis_rows}
-        matches.update({row["id"]: dict(row) for row in reversed(fts_rows)})
-        return list(matches.values())[:limit]
+        hits = []
+        for record in self.search_records(meeting_id):
+            data = record.pop("analysis")
+            transcript = record.pop("transcript")
+            fields = {"Title": record["title"], "Summary": [
+                record["short_summary"], record["detailed_summary"],
+                data.get("llm_summary"), data.get("bullet_points")],
+                "Actions": data.get("tasks"), "Decisions": data.get("decisions"),
+                "Transcript": transcript}
+            matched = match_fields(needle, fields, field)
+            if matched:
+                hits.append(dict(record, matched_field=matched))
+        hits.sort(key=lambda h: h["matched_field"] != "Title")
+        return hits if limit < 0 else hits[:limit]
 
     # ── Analytics Aggregation ──
 

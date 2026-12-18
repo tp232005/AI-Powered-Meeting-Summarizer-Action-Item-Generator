@@ -1,10 +1,14 @@
 from pathlib import Path
 import wave
+import pytest
 
 import config
 
 
 DEMO_DIRECTORY = Path(__file__).parent / "samples" / "demo_meetings"
+pytestmark = pytest.mark.skipif(
+    not any(DEMO_DIRECTORY.glob("*.wav")), reason="Optional demo WAVs are absent"
+)
 SHORT_DEMOS = (
     "01_campus_event_checkin",
     "02_product_launch_standup",

@@ -2,8 +2,10 @@
 Report Generator — auto-generate meeting reports and emails.
 Uses Jinja2 templates for formatted output.
 """
-from datetime import datetime
+from datetime import timezone, datetime
 import re
+import hashlib
+from deadlines import resolve
 from jinja2 import Template
 
 
@@ -200,13 +202,16 @@ class ReportGenerator:
     @staticmethod
     def generate_ics(analysis: dict, title: str = "Meeting") -> str:
         """Generate an iCalendar file containing one all-day event per task."""
-        meeting_date = ReportGenerator._parse_calendar_date(
-            analysis.get("timestamp", datetime.now().isoformat()), datetime.now()
-        )
+        meeting_date = resolve(analysis.get("date") or analysis.get("timestamp"), datetime.now())
+        if not meeting_date:
+            raise ValueError("A valid meeting date is required for calendar export.")
+        uid = hashlib.sha256((title + str(analysis.get("timestamp", meeting_date))).encode()).hexdigest()[:24]
         events = []
         for index, task in enumerate(analysis.get("tasks", [])):
             deadline = str(task.get("deadline", "Not specified"))
-            due_date = ReportGenerator._parse_calendar_date(deadline, meeting_date)
+            due_date = ReportGenerator._parse_calendar_date(task.get("due_date") or deadline, meeting_date)
+            if due_date is None:
+                continue
             end_date = due_date.replace(hour=0, minute=0, second=0, microsecond=0)
             end_date = end_date.fromordinal(end_date.toordinal() + 1)
             summary = f"[{task.get('priority', 'low')}] {task.get('task', 'Action item')}"
@@ -216,8 +221,8 @@ class ReportGenerator:
             )
             events.extend([
                 "BEGIN:VEVENT",
-                f"UID:meetmind-{index}-{int(datetime.now().timestamp())}@meetmind",
-                f"DTSTAMP:{datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')}",
+                f"UID:meetmind-{uid}-{index}@meetmind",
+                f"DTSTAMP:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
                 f"DTSTART;VALUE=DATE:{due_date.strftime('%Y%m%d')}",
                 f"DTEND;VALUE=DATE:{end_date.strftime('%Y%m%d')}",
                 f"SUMMARY:{ReportGenerator._ics_escape(summary)}",
@@ -230,25 +235,8 @@ class ReportGenerator:
         ])
 
     @staticmethod
-    def _parse_calendar_date(value: str, fallback: datetime) -> datetime:
-        """Parse common ISO, numeric, and month-name deadline formats."""
-        text = str(value or "").strip()
-        for date_format in ("%Y-%m-%d", "%Y/%m/%d", "%B %d, %Y", "%b %d, %Y", "%B %d", "%b %d"):
-            try:
-                parsed = datetime.strptime(text, date_format)
-                return parsed.replace(year=fallback.year) if "%Y" not in date_format else parsed
-            except ValueError:
-                continue
-        match = re.search(r"\b(\d{1,2})[/. -](\d{1,2})(?:[/. -](\d{2,4}))?\b", text)
-        if match:
-            year = int(match.group(3) or fallback.year)
-            if year < 100:
-                year += 2000
-            try:
-                return datetime(year, int(match.group(2)), int(match.group(1)))
-            except ValueError:
-                pass
-        return fallback
+    def _parse_calendar_date(value, fallback):
+        return resolve(value, fallback)
 
     @staticmethod
     def _ics_escape(value: str) -> str:
